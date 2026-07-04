@@ -267,3 +267,35 @@ export const searchUsers = async (req, res) => {
     res.status(500).json({ message: "Internal server error" });
   }
 };
+
+// GET /api/connections/suggestions — get up to 5 suggested users to connect with
+export const getSuggestedUsers = async (req, res) => {
+  try {
+    const myId = req.user._id;
+
+    // Find all connections/requests involving me
+    const myConnections = await Connection.find({
+      $or: [{ requesterId: myId }, { recipientId: myId }],
+    });
+
+    // Extract all user IDs connected to me (either as requester or recipient)
+    const connectedUserIds = myConnections.map((c) =>
+      c.requesterId.toString() === myId.toString() ? c.recipientId : c.requesterId
+    );
+
+    // Exclude myself and connected/pending user IDs
+    const excludeIds = [myId, ...connectedUserIds];
+
+    // Find up to 5 users who are NOT in the excluded list
+    const suggestions = await User.find({
+      _id: { $nin: excludeIds },
+    })
+      .select("-password")
+      .limit(5);
+
+    res.status(200).json(suggestions);
+  } catch (error) {
+    console.error("Error in getSuggestedUsers:", error.message);
+    res.status(500).json({ message: "Internal server error" });
+  }
+};

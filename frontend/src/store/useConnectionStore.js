@@ -9,7 +9,9 @@ export const useConnectionStore = create((set, get) => ({
   pendingRequests: [],     // incoming requests
   sentRequests: [],        // outgoing pending requests
   searchResults: [],
+  suggestions: [],         // suggested users to add
   isSearching: false,
+  isFetchingSuggestions: false,
   pendingCount: 0,
   searchQuery: "",          // tracks current query for the modal
 
@@ -30,6 +32,19 @@ export const useConnectionStore = create((set, get) => ({
       set({ sentRequests: res.data });
     } catch (error) {
       console.error("fetchSent error:", error);
+    }
+  },
+
+  // Fetch suggested users
+  fetchSuggestions: async () => {
+    set({ isFetchingSuggestions: true });
+    try {
+      const res = await axiosInstance.get("/connections/suggestions");
+      set({ suggestions: res.data });
+    } catch (error) {
+      console.error("fetchSuggestions error:", error);
+    } finally {
+      set({ isFetchingSuggestions: false });
     }
   },
 
@@ -92,9 +107,12 @@ export const useConnectionStore = create((set, get) => ({
     try {
       await axiosInstance.post(`/connections/request/${username}`);
       toast.success("Connection request sent!");
-      // Update search results to reflect the new status
+      // Update search results & suggestions to reflect the new status
       set((state) => ({
         searchResults: state.searchResults.map((u) =>
+          u.username === username ? { ...u, relationshipStatus: "pending_sent" } : u
+        ),
+        suggestions: state.suggestions.map((u) =>
           u.username === username ? { ...u, relationshipStatus: "pending_sent" } : u
         ),
       }));
@@ -111,6 +129,13 @@ export const useConnectionStore = create((set, get) => ({
       set((state) => ({
         pendingRequests: state.pendingRequests.filter((r) => r._id !== requestId),
         pendingCount: Math.max(0, state.pendingCount - 1),
+        // Update searchResults and suggestions status inline
+        searchResults: state.searchResults.map((u) =>
+          u.connectionId === requestId || u._id === requesterId ? { ...u, relationshipStatus: "connected" } : u
+        ),
+        suggestions: state.suggestions.map((u) =>
+          u.connectionId === requestId || u._id === requesterId ? { ...u, relationshipStatus: "connected" } : u
+        ),
       }));
       // Refresh chat users list
       const chatState = await getChatStore();
@@ -127,6 +152,13 @@ export const useConnectionStore = create((set, get) => ({
       set((state) => ({
         pendingRequests: state.pendingRequests.filter((r) => r._id !== requestId),
         pendingCount: Math.max(0, state.pendingCount - 1),
+        // Update searchResults and suggestions status inline
+        searchResults: state.searchResults.map((u) =>
+          u.connectionId === requestId ? { ...u, relationshipStatus: "none", connectionId: null } : u
+        ),
+        suggestions: state.suggestions.map((u) =>
+          u.connectionId === requestId ? { ...u, relationshipStatus: "none", connectionId: null } : u
+        ),
       }));
     } catch (error) {
       toast.error(error.response?.data?.message || "Failed to reject request");

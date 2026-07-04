@@ -15,8 +15,18 @@ const SearchPeopleModal = ({ onClose }) => {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(-1); // keyboard nav index
 
-  const { searchResults, isSearching, searchUsers, sendRequest, clearSearch } =
-    useConnectionStore();
+  const {
+    searchResults,
+    isSearching,
+    searchUsers,
+    sendRequest,
+    clearSearch,
+    suggestions,
+    isFetchingSuggestions,
+    fetchSuggestions,
+    acceptRequest,
+    rejectRequest,
+  } = useConnectionStore();
   const { setSelectedUser, users } = useChatStore();
 
   const inputRef = useRef(null);
@@ -24,9 +34,10 @@ const SearchPeopleModal = ({ onClose }) => {
   const itemRefs = useRef([]);
   const debounceRef = useRef(null);
 
-  // ── Focus input on mount ──
+  // ── Focus input and fetch suggestions on mount ──
   useEffect(() => {
     inputRef.current?.focus();
+    fetchSuggestions();
     return () => clearSearch();
   }, []);
 
@@ -71,7 +82,7 @@ const SearchPeopleModal = ({ onClose }) => {
     [searchResults, activeIndex, onClose]
   );
 
-  // ── Action: open chat or send request ──
+  // ── Action: open chat, send request, or accept request ──
   const handleAction = useCallback(
     (user) => {
       if (user.relationshipStatus === "connected") {
@@ -81,11 +92,10 @@ const SearchPeopleModal = ({ onClose }) => {
       } else if (user.relationshipStatus === "none") {
         sendRequest(user.username);
       } else if (user.relationshipStatus === "pending_received") {
-        // If modal is opened from notification context, accept isn't available here
-        // but we keep the Accept button functional via the RequestsPanel
+        acceptRequest(user.connectionId, user._id);
       }
     },
-    [users, setSelectedUser, onClose, sendRequest]
+    [users, setSelectedUser, onClose, sendRequest, acceptRequest]
   );
 
   // ── Render action button by relationship ──
@@ -113,10 +123,23 @@ const SearchPeopleModal = ({ onClose }) => {
         );
       case "pending_received":
         return (
-          <span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-3 py-1.5 text-xs font-semibold text-online-green">
-            <Check size={12} />
-            Accept in Inbox
-          </span>
+          <div className="flex gap-1.5">
+            <button
+              onClick={() => acceptRequest(user.connectionId, user._id)}
+              className={`btn-meta text-xs px-2.5 py-1.5 bg-online-green hover:bg-online-green/90 focus:ring-online-green/40 ${ring}`}
+              aria-label={`Accept ${user.fullName}`}
+            >
+              <Check size={12} />
+              Accept
+            </button>
+            <button
+              onClick={() => rejectRequest(user.connectionId)}
+              className={`btn-meta-ghost text-xs px-2.5 py-1.5 border border-border-subtle ${ring}`}
+              aria-label={`Decline ${user.fullName}`}
+            >
+              Decline
+            </button>
+          </div>
         );
       case "connected":
         return (
@@ -229,13 +252,84 @@ const SearchPeopleModal = ({ onClose }) => {
           role="listbox"
           aria-label="Search results"
         >
-          {/* Prompt state */}
+          {/* Suggested People / Prompt State */}
           {showPrompt && (
-            <div className="flex flex-col items-center justify-center py-10 gap-2 text-ink-muted">
-              <div className="size-10 rounded-full bg-surface flex items-center justify-center">
-                <Users size={18} className="text-ink-muted" />
-              </div>
-              <p className="text-sm">Type at least 2 characters</p>
+            <div className="animate-fade-in pb-2">
+              {isFetchingSuggestions ? (
+                <div className="flex justify-center items-center py-12">
+                  <Loader2 className="animate-spin text-connect-blue" size={24} />
+                </div>
+              ) : suggestions.length > 0 ? (
+                <div>
+                  <div className="px-4 py-2 border-b border-border-subtle bg-surface/50">
+                    <p className="text-[10px] font-bold text-ink-muted uppercase tracking-wider">Suggested People</p>
+                  </div>
+                  {suggestions.map((user) => {
+                    const status = user.relationshipStatus || "none";
+                    return (
+                      <div
+                        key={user._id}
+                        className="flex items-center gap-3 px-4 py-3 hover:bg-surface transition-colors cursor-pointer"
+                        onClick={() => {
+                          if (status === "connected") {
+                            const chatUser = users.find((u) => u._id === user._id) || user;
+                            setSelectedUser(chatUser);
+                            onClose();
+                          }
+                        }}
+                      >
+                        <img
+                          src={user.profilePic || "/avatar.png"}
+                          alt={user.fullName}
+                          className="size-11 rounded-full object-cover border border-border-subtle"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-semibold text-ink truncate">{user.fullName}</p>
+                          <p className="text-xs text-ink-muted truncate">@{user.username}</p>
+                        </div>
+                        <div onClick={(e) => e.stopPropagation()}>
+                          {status === "none" && (
+                            <button
+                              onClick={() => sendRequest(user.username)}
+                              className="btn-meta text-xs px-3 py-1.5"
+                              aria-label={`Add ${user.fullName}`}
+                            >
+                              <UserPlus size={13} />
+                              Add
+                            </button>
+                          )}
+                          {status === "pending_sent" && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-connect-blue-light px-3 py-1.5 text-xs font-semibold text-connect-blue">
+                              Pending
+                            </span>
+                          )}
+                          {status === "connected" && (
+                            <button
+                              onClick={() => {
+                                const chatUser = users.find((u) => u._id === user._id) || user;
+                                setSelectedUser(chatUser);
+                                onClose();
+                              }}
+                              className="btn-meta-ghost text-xs px-3 py-1.5"
+                              aria-label={`Message ${user.fullName}`}
+                            >
+                              <MessageCircle size={13} />
+                              Message
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="flex flex-col items-center justify-center py-10 gap-2 text-ink-muted">
+                  <div className="size-10 rounded-full bg-surface flex items-center justify-center">
+                    <Users size={18} className="text-ink-muted" />
+                  </div>
+                  <p className="text-sm">Type at least 2 characters to search</p>
+                </div>
+              )}
             </div>
           )}
 

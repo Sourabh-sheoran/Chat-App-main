@@ -8,11 +8,13 @@ import {
   rejectConnectionRequest,
   removeConnection,
   searchUsers,
+  getSuggestedUsers,
 } from "../controllers/connection.controller.js";
 
 const router = express.Router();
 
 router.get("/search", protectRoute, searchUsers);
+router.get("/suggestions", protectRoute, getSuggestedUsers);
 router.get("/pending", protectRoute, getPendingRequests);
 router.get("/sent", protectRoute, getSentRequests);
 
