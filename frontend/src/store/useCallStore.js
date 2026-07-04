@@ -4,10 +4,14 @@ import toast from "react-hot-toast";
 import { startRingtone, startOutgoingTone, stopAllSounds } from "../lib/sounds";
 
 
-// Free public STUN server for ICE candidate gathering
+// Free public STUN servers for ICE candidate gathering
 const RTC_CONFIG = {
   iceServers: [
     { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" },
+    { urls: "stun:stun2.l.google.com:19302" },
+    { urls: "stun:stun3.l.google.com:19302" },
+    { urls: "stun:stun4.l.google.com:19302" },
   ],
 };
 
@@ -29,6 +33,9 @@ export const useCallStore = create((set, get) => ({
 
   // Incoming call offer details stored temporarily
   pendingOffer: null,
+
+  // ICE Candidate Queue to handle race conditions
+  iceCandidateQueue: [],
 
   // ── Initiate Call (Caller side) ──
   initiateCall: async (targetUser, type) => {
@@ -183,6 +190,7 @@ export const useCallStore = create((set, get) => ({
 
       // 3. Set remote description (SDP offer) and create SDP answer
       await pc.setRemoteDescription(new RTCSessionDescription(pendingOffer));
+      await get().processIceQueue(); // Apply queued ICE candidates immediately
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
 
@@ -212,6 +220,7 @@ export const useCallStore = create((set, get) => ({
 
     try {
       await peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
+      await get().processIceQueue(); // Apply queued ICE candidates immediately
       stopAllSounds(); // stop outgoing ring on connect
       set({ callState: "connected" });
     } catch (error) {
@@ -221,10 +230,31 @@ export const useCallStore = create((set, get) => ({
     }
   },
 
+  // ── Process queued remote ICE candidates ──
+  processIceQueue: async () => {
+    const { peerConnection, iceCandidateQueue } = get();
+    if (!peerConnection || !peerConnection.remoteDescription) return;
+
+    for (const candidate of iceCandidateQueue) {
+      try {
+        await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+      } catch (error) {
+        console.error("Error adding queued ICE candidate:", error);
+      }
+    }
+    set({ iceCandidateQueue: [] });
+  },
+
   // ── Handle remote ICE candidates ──
   handleIceCandidate: async (candidate) => {
     const { peerConnection } = get();
-    if (!peerConnection) return;
+    if (!peerConnection || !peerConnection.remoteDescription) {
+      // Queue candidate if remote description is not set yet
+      set((state) => ({
+        iceCandidateQueue: [...state.iceCandidateQueue, candidate],
+      }));
+      return;
+    }
     try {
       await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
     } catch (error) {
@@ -362,6 +392,7 @@ export const useCallStore = create((set, get) => ({
       remoteStream: null,
       peerConnection: null,
       pendingOffer: null,
+      iceCandidateQueue: [],
       isMuted: false,
       isCameraOff: false,
       isMinimized: false,

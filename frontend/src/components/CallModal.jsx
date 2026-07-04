@@ -289,6 +289,19 @@ const CallModal = () => {
                   <h2 className="text-xl font-bold">{partner?.fullName}</h2>
                   <p className="text-xs text-green-500 font-medium tracking-wide">Connected</p>
                 </div>
+                {/* Hidden audio element to output the remote partner's voice */}
+                {remoteStream && (
+                  <audio
+                    ref={(el) => {
+                      if (el && remoteStream) {
+                        el.srcObject = remoteStream;
+                      }
+                    }}
+                    autoPlay
+                    playsInline
+                    className="hidden"
+                  />
+                )}
               </div>
             )}
           </div>
