@@ -1,0 +1,5 @@
+{
+  "appId": "com.chat.connectapp",
+  "appName": "ConnectApp",
+  "webDir": "dist"
+}
